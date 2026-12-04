@@ -330,9 +330,42 @@
         updateViewers();
       });
       p.on('connection', conn => {
+        // Wait for the viewer to confirm that its PeerJS media-call listener is ready.
+        // Opening the data channel alone does not guarantee the viewer is ready for video.
+        let mediaCallStarted = false;
+        const startMediaCall = () => {
+          if (mediaCallStarted || !stream || hostPeer !== p || conn.open !== true) return;
+          const videoTracks = stream.getVideoTracks().filter(track =>
+            track.readyState === 'live' && track.enabled
+          );
+          if (!videoTracks.length) {
+            notify('Your screen capture has no active video track. Stop sharing and try again.');
+            return;
+          }
+          mediaCallStarted = true;
+          const call = p.call(conn.peer, stream);
+          if (!call) {
+            mediaCallStarted = false;
+            notify('Could not start the video connection.');
+            return;
+          }
+          trackCall(call, conn);
+          call.on('error', () => {
+            mediaCallStarted = false;
+            notify('The video connection failed. Ask the viewer to reconnect.');
+          });
+        };
         conn.on('open', () => {
-          if (!stream || hostPeer !== p) return;
-          trackCall(p.call(conn.peer, stream), conn);
+          // Older clients may not send the ready message, so retain a short fallback.
+          setTimeout(startMediaCall, 1200);
+        });
+        conn.on('data', data => {
+          if (data && data.type === 'viewer-ready') startMediaCall();
+        });
+        conn.on('close', () => {
+          outgoing.forEach(call => {
+            if (call.peer === conn.peer) call.close();
+          });
         });
       });
       p.on('error', err => {
@@ -479,19 +512,40 @@
       p.on('open', () => {
         if (viewerPeer !== p) return;
         const conn = p.connect(PEER_PREFIX + code, { reliable: true });
+        conn.on('open', () => {
+          // Tell the host that the viewer's incoming media-call handler is installed.
+          try { conn.send({ type: 'viewer-ready' }); } catch {}
+        });
         conn.on('close', () => lost('The host stopped sharing.'));
+        conn.on('error', () => lost('The room connection failed. Please reconnect.'));
         viewTimer = setTimeout(() => lost('Could not reach the sharing device. Check the code and your network.'), 20000);
       });
       p.on('call', call => {
         call.answer();
         call.on('stream', remote => {
           if (viewerPeer !== p) return;
+          const videoTracks = remote.getVideoTracks();
+          if (!videoTracks.length) {
+            lost('Connected, but the host did not send a video track. Ask them to restart sharing.');
+            return;
+          }
           clearTimeout(viewTimer);
           preview.muted = true;
           preview.srcObject = remote;
-          preview.play().catch(() => {});
           setWatchState('watching');
+          preview.play().then(() => {
+            previewHint.textContent = 'Watching the shared screen.';
+          }).catch(() => {
+            previewHint.textContent = 'Video received. Tap the preview or reload if playback does not start.';
+            notify('Video arrived, but this browser blocked playback. Tap the preview to play it.');
+          });
+          videoTracks.forEach(track => {
+            track.addEventListener('ended', () => {
+              if (viewerPeer === p) lost('The shared video track ended.');
+            }, { once: true });
+          });
         });
+        call.on('error', () => lost('The video stream failed. Check both devices and reconnect.'));
         call.on('close', () => lost('The host stopped sharing.'));
       });
       p.on('error', err => {
