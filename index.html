@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>Nexus VR – Screen Studio</title>
+  <title>NUXUS VR – Screen Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -123,7 +123,7 @@
 <body>
   <div class="page">
     <header class="bar">
-      <div class="title"><span class="brand">Nexus VR</span><h1>Screen Studio</h1></div>
+      <div class="title"><span class="brand">NUXUS VR</span><h1>Screen Studio</h1></div>
       <div class="bar-right">
         <div class="modes" role="group" aria-label="Mode">
           <button class="mode" id="modeShare" type="button" aria-pressed="true">Share</button>
@@ -191,7 +191,7 @@
             <input class="field-input" id="codeInput" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" />
           </div>
           <button class="start-btn" id="watchBtn" type="button">Connect</button>
-          <p class="footnote">Both devices need an internet connection. If the screen never appears, a VPN or strict network may be blocking direct connections.</p>
+          <p class="footnote">Both devices need internet. If viewers still get a black screen, configure the same TURN service in Settings on both devices; STUN alone cannot cross every firewall or NAT.</p>
         </div>
       </section>
     </div>
@@ -202,6 +202,18 @@
     const $ = id => document.getElementById(id);
     const PEER_PREFIX = 'nexusvr-';
     const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+    // PeerJS handles signaling; TURN is needed on networks that block direct WebRTC.
+    function peerOptions() {
+      const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+      const turnUrl = localStorage.getItem('nexusvr-turn-url') || '';
+      const turnUser = localStorage.getItem('nexusvr-turn-user') || '';
+      const turnCredential = localStorage.getItem('nexusvr-turn-credential') || '';
+      if (turnUrl && turnUser && turnCredential) {
+        iceServers.push({ urls: turnUrl.split(',').map(v => v.trim()).filter(Boolean), username: turnUser, credential: turnCredential });
+      }
+      return { config: { iceServers, iceTransportPolicy: 'all', sdpSemantics: 'unified-plan' } };
+    }
 
     const shareBtn = $('shareBtn'), watchBtn = $('watchBtn'), preview = $('preview');
     const placeholder = $('placeholder'), phTitle = $('phTitle'), phText = $('phText');
@@ -314,7 +326,7 @@
       roomNote.textContent = 'Opening room…';
       copyCode.hidden = copyLink.hidden = true;
       const code = makeCode();
-      const p = new Peer(PEER_PREFIX + code);
+      const p = new Peer(PEER_PREFIX + code, peerOptions());
       hostPeer = p;
 
       p.on('open', () => {
@@ -343,7 +355,10 @@
             return;
           }
           mediaCallStarted = true;
-          const call = p.call(conn.peer, stream);
+          const call = p.call(conn.peer, stream, {
+            metadata: { app: 'Nexus VR Screen Studio', video: true },
+            sdpTransform: sdp => sdp
+          });
           if (!call) {
             mediaCallStarted = false;
             notify('Could not start the video connection.');
@@ -501,7 +516,7 @@
       disconnectViewer();
       setWatchState('connecting');
 
-      const p = new Peer();
+      const p = new Peer(undefined, peerOptions());
       viewerPeer = p;
       const lost = message => {
         if (viewerPeer !== p) return;
@@ -582,7 +597,28 @@
         notify('Fullscreen is not available in this browser.');
       }
     });
-    $('settingsNav').addEventListener('click', () => notify('Settings are not available yet.'));
+    $('settingsNav').addEventListener('click', () => {
+      const currentUrl = localStorage.getItem('nexusvr-turn-url') || '';
+      const url = prompt('TURN server URL (example: turns:your-provider.example:443). Leave blank to clear TURN settings.', currentUrl);
+      if (url === null) return;
+      if (!url.trim()) {
+        ['nexusvr-turn-url', 'nexusvr-turn-user', 'nexusvr-turn-credential'].forEach(k => localStorage.removeItem(k));
+        notify('TURN settings cleared. Reload both devices.');
+        return;
+      }
+      const username = prompt('TURN username (provided by your TURN service):', localStorage.getItem('nexusvr-turn-user') || '');
+      if (username === null) return;
+      const credential = prompt('TURN credential/password (provided by your TURN service):', localStorage.getItem('nexusvr-turn-credential') || '');
+      if (credential === null) return;
+      if (!username.trim() || !credential.trim()) {
+        notify('TURN username and credential are both required.');
+        return;
+      }
+      localStorage.setItem('nexusvr-turn-url', url.trim());
+      localStorage.setItem('nexusvr-turn-user', username.trim());
+      localStorage.setItem('nexusvr-turn-credential', credential.trim());
+      notify('TURN settings saved. Reload both devices before starting a new stream.');
+    });
     window.addEventListener('beforeunload', () => { stopSharing(true); });
 
     // Start in the right mode: a #watch=CODE link opens Watch and connects;
