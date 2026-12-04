@@ -192,7 +192,7 @@
             <input class="field-input" id="codeInput" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" />
           </div>
           <button class="start-btn" id="watchBtn" type="button">Connect</button>
-          <p class="footnote">Both devices need internet. If the viewer connects but sees black, test on the same Wi-Fi first. Across restrictive networks, configure valid TURN credentials in Settings on both devices; STUN alone is not a relay.</p>
+          <p class="footnote">Works across different Wi-Fi networks when a TURN relay is configured. Add the same TURN server URLs and credentials in Settings on BOTH devices. STUN alone cannot relay video.</p>
         </div>
       </section>
     </div>
@@ -204,16 +204,21 @@
     const PEER_PREFIX = 'nexusvr-';
     const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-    // PeerJS handles signaling; TURN is needed on networks that block direct WebRTC.
+    // PeerJS handles signaling. STUN tries a direct route; TURN relays media when
+    // direct connectivity is blocked by NAT/firewalls (common across different Wi-Fi).
     function peerOptions() {
-      const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+      const iceServers = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' }
+      ];
       const turnUrl = localStorage.getItem('nexusvr-turn-url') || '';
       const turnUser = localStorage.getItem('nexusvr-turn-user') || '';
       const turnCredential = localStorage.getItem('nexusvr-turn-credential') || '';
       if (turnUrl && turnUser && turnCredential) {
-        iceServers.push({ urls: turnUrl.split(',').map(v => v.trim()).filter(Boolean), username: turnUser, credential: turnCredential });
+        const urls = turnUrl.split(',').map(v => v.trim()).filter(v => /^(turn|turns):/i.test(v));
+        if (urls.length) iceServers.push({ urls, username: turnUser, credential: turnCredential });
       }
-      return { config: { iceServers, iceTransportPolicy: 'all', sdpSemantics: 'unified-plan' } };
+      return { config: { iceServers, iceTransportPolicy: 'all', iceCandidatePoolSize: 8, bundlePolicy: 'max-bundle', sdpSemantics: 'unified-plan' } };
     }
 
     const shareBtn = $('shareBtn'), watchBtn = $('watchBtn'), preview = $('preview');
@@ -626,25 +631,33 @@
     });
     $('settingsNav').addEventListener('click', () => {
       const currentUrl = localStorage.getItem('nexusvr-turn-url') || '';
-      const url = prompt('TURN server URL (example: turns:your-provider.example:443). Leave blank to clear TURN settings.', currentUrl);
+      const url = prompt(
+        'TURN server URLs (comma-separated). Get these with credentials from a TURN provider. Include UDP and TCP/TLS fallbacks when your provider supplies them. Example format: turn:server:3478?transport=udp, turns:server:443?transport=tcp. Leave blank to clear.',
+        currentUrl
+      );
       if (url === null) return;
       if (!url.trim()) {
         ['nexusvr-turn-url', 'nexusvr-turn-user', 'nexusvr-turn-credential'].forEach(k => localStorage.removeItem(k));
-        notify('TURN settings cleared. Reload both devices.');
+        notify('TURN settings cleared.');
         return;
       }
-      const username = prompt('TURN username (provided by your TURN service):', localStorage.getItem('nexusvr-turn-user') || '');
+      const urls = url.split(',').map(v => v.trim()).filter(Boolean);
+      if (!urls.length || urls.some(v => !/^(turn|turns):/i.test(v))) {
+        notify('Use valid TURN URLs beginning with turn: or turns:.');
+        return;
+      }
+      const username = prompt('TURN username supplied by your TURN provider:', localStorage.getItem('nexusvr-turn-user') || '');
       if (username === null) return;
-      const credential = prompt('TURN credential/password (provided by your TURN service):', localStorage.getItem('nexusvr-turn-credential') || '');
+      const credential = prompt('TURN password/credential supplied by your TURN provider:', localStorage.getItem('nexusvr-turn-credential') || '');
       if (credential === null) return;
       if (!username.trim() || !credential.trim()) {
         notify('TURN username and credential are both required.');
         return;
       }
-      localStorage.setItem('nexusvr-turn-url', url.trim());
+      localStorage.setItem('nexusvr-turn-url', urls.join(','));
       localStorage.setItem('nexusvr-turn-user', username.trim());
       localStorage.setItem('nexusvr-turn-credential', credential.trim());
-      notify('TURN settings saved. Reload both devices before starting a new stream.');
+      notify('TURN saved on this device. Enter the exact same settings on the other device, then reload both.');
     });
     window.addEventListener('beforeunload', () => { stopSharing(true); });
 
