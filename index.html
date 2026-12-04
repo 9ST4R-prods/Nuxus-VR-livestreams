@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Nexus VR – Screen Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #e4e7ea;
+      --surface: #f3f4f6;
+      --ink: #1c2025;
+      --muted: #56606b;
+      --rule: #c3c9d0;
+      --action: #1c2025;
+      --action-text: #f3f4f6;
+      --live: #c4311f;
+      --monitor: #101317;
+      --monitor-text: #c9d0d8;
+      --focus: #1f5fd6;
+      font-family: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1a1d21;
+        --surface: #22262b;
+        --ink: #e7eaed;
+        --muted: #98a2ad;
+        --rule: #383e46;
+        --action: #e7eaed;
+        --action-text: #1a1d21;
+        --live: #ff6b57;
+        --monitor: #0c0e11;
+        --focus: #7fa9ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+    .page { max-width: 1160px; margin: 0 auto; padding: 0 28px 48px; }
+
+    .bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding: 22px 0 18px; border-bottom: 1px solid var(--rule); }
+    .title { display: flex; align-items: baseline; gap: 12px; }
+    .brand { font-weight: 700; font-size: 15px; }
+    h1 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); }
+    .bar-right { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .modes { display: flex; gap: 16px; }
+    .mode { border: 0; background: none; padding: 2px 0; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; }
+    .mode:hover { color: var(--ink); }
+    .mode[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+    .status { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .status.live .dot { background: var(--live); }
+    .link-btn { border: 0; background: none; padding: 2px 0; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+    .link-btn:hover { color: var(--ink); }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; padding-top: 28px; align-items: start; }
+
+    .screen {
+      aspect-ratio: 16 / 9; width: 100%; position: relative; overflow: hidden; border-radius: 4px;
+      background: var(--monitor); border: 2px solid var(--monitor);
+      display: grid; place-items: center;
+    }
+    .screen.live { border-color: var(--live); }
+    video { width: 100%; height: 100%; object-fit: contain; background: var(--monitor); display: none; }
+    .placeholder { max-width: 36ch; padding: 24px; text-align: center; color: var(--monitor-text); }
+    .placeholder h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+    .placeholder p { margin: 0; font-size: 14px; opacity: .75; }
+
+    .caption { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 12px; }
+    .hint { margin: 0; max-width: 62ch; font-size: 14px; color: var(--muted); }
+    .caption-actions { display: flex; gap: 8px; flex: none; }
+    .btn-secondary { flex: none; border: 1px solid var(--rule); background: transparent; border-radius: 4px; padding: 6px 12px; font-size: 14px; }
+    .btn-secondary:hover { background: var(--surface); }
+
+    .controls { border-top: 1px solid var(--rule); }
+    .group { padding: 18px 0; border-bottom: 1px solid var(--rule); }
+    h2.group-title { margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+    .sources { margin: 0; padding: 0; list-style: none; }
+    .sources li { padding: 7px 0; }
+    .sources li + li { border-top: 1px solid var(--rule); }
+    .sources b { display: block; font-weight: 500; }
+    .sources span { display: block; font-size: 13px; color: var(--muted); }
+
+    .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+    .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--action); flex: none; }
+    .check b { display: block; font-weight: 500; }
+    .check span { display: block; font-size: 13px; color: var(--muted); }
+
+    .field b { display: block; font-weight: 500; }
+    .field span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .field-input { width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface); font-size: 22px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
+
+    .room-code { margin: 0 0 4px; font-size: 32px; font-weight: 700; letter-spacing: .16em; line-height: 1.2; user-select: all; }
+    .note { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    .start-btn { display: block; width: 100%; margin-top: 20px; padding: 13px 16px; border: 0; border-radius: 4px; background: var(--action); color: var(--action-text); font-weight: 600; font-size: 15px; }
+    .start-btn:hover { opacity: .88; }
+    .start-btn:disabled { opacity: .6; cursor: progress; }
+    .start-btn.stop { background: var(--live); color: #fff; }
+    .footnote { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5; }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; gap: 24px; }
+      .page { padding: 0 18px 40px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="bar">
+      <div class="title"><span class="brand">Nexus VR</span><h1>Screen Studio</h1></div>
+      <div class="bar-right">
+        <div class="modes" role="group" aria-label="Mode">
+          <button class="mode" id="modeShare" type="button" aria-pressed="true">Share</button>
+          <button class="mode" id="modeWatch" type="button" aria-pressed="false">Watch</button>
+        </div>
+        <div class="status" id="statusWrap"><span class="dot"></span><span id="topStatus">Ready</span></div>
+        <button class="link-btn" id="settingsNav" type="button">Settings</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section aria-label="Preview">
+        <div class="screen" id="screen">
+          <div class="placeholder" id="placeholder">
+            <h2 id="phTitle">Nothing shared yet</h2>
+            <p id="phText">Select Start sharing, then pick the screen or window you want to share.</p>
+          </div>
+          <video id="preview" autoplay playsinline muted></video>
+        </div>
+        <div class="caption">
+          <p class="hint" id="previewHint">No source selected. The preview stays on this device.</p>
+          <div class="caption-actions">
+            <button class="btn-secondary" id="muteBtn" type="button" hidden>Unmute</button>
+            <button class="btn-secondary" id="fullscreenBtn" type="button">Fullscreen</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="Controls">
+        <div id="shareControls">
+          <div class="group">
+            <h2 class="group-title">What you can share</h2>
+            <ul class="sources">
+              <li><b>Screen</b><span>A full monitor or headset mirror</span></li>
+              <li><b>Window</b><span>One game or app</span></li>
+              <li><b>Browser tab</b><span>A single tab in this browser</span></li>
+            </ul>
+          </div>
+          <div class="group">
+            <label class="check">
+              <input type="checkbox" id="audioToggle" checked />
+              <div><b>Include system audio</b><span>Depends on your browser and the source you pick</span></div>
+            </label>
+          </div>
+          <div class="group" id="roomGroup" hidden>
+            <h2 class="group-title">Room code</h2>
+            <p class="room-code" id="roomCode">&nbsp;</p>
+            <p class="note" id="roomNote">Opening room…</p>
+            <p class="note" id="viewerCount" hidden>No viewers connected.</p>
+            <div class="row">
+              <button class="btn-secondary" id="copyCode" type="button" hidden>Copy code</button>
+              <button class="btn-secondary" id="copyLink" type="button" hidden>Copy link</button>
+            </div>
+          </div>
+          <button class="start-btn" id="shareBtn" type="button">Start sharing</button>
+          <p class="footnote">Your browser asks which screen or window to share. You can stop here or from the browser’s sharing indicator.</p>
+        </div>
+
+        <div id="watchControls" hidden>
+          <div class="group">
+            <label class="field" for="codeInput">
+              <b>Room code</b>
+              <span>Shown on the device that is sharing</span>
+            </label>
+            <input class="field-input" id="codeInput" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" />
+          </div>
+          <button class="start-btn" id="watchBtn" type="button">Connect</button>
+          <p class="footnote">Both devices need an internet connection. If the screen never appears, a VPN or strict network may be blocking direct connections.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const PEER_PREFIX = 'nexusvr-';
+    const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+    const shareBtn = $('shareBtn'), watchBtn = $('watchBtn'), preview = $('preview');
+    const placeholder = $('placeholder'), phTitle = $('phTitle'), phText = $('phText');
+    const screenEl = $('screen'), statusWrap = $('statusWrap'), topStatus = $('topStatus');
+    const previewHint = $('previewHint'), audioToggle = $('audioToggle'), toast = $('toast');
+    const muteBtn = $('muteBtn'), codeInput = $('codeInput');
+    const roomGroup = $('roomGroup'), roomCode = $('roomCode'), roomNote = $('roomNote');
+    const viewerCount = $('viewerCount'), copyCode = $('copyCode'), copyLink = $('copyLink');
+
+    const inFrame = window.self !== window.top;
+    const canCapture = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+
+    let mode = 'share';
+    let stream = null;            // captured screen (sharing side)
+    let hostPeer = null;          // PeerJS peer that owns the room
+    let currentCode = '';
+    const outgoing = new Set();   // media connections to viewers
+    let viewerPeer = null;        // PeerJS peer on the watching side
+    let viewTimer;
+    let toastTimer;
+
+    function notify(message) {
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+
+    function peerReady() {
+      if (typeof Peer === 'undefined') {
+        notify('The connection library did not load. Check your internet connection and reload.');
+        return false;
+      }
+      return true;
+    }
+
+    function captureBlocked() {
+      const policy = document.permissionsPolicy || document.featurePolicy;
+      return !!(policy && typeof policy.allowsFeature === 'function' && !policy.allowsFeature('display-capture'));
+    }
+
+    /* ---------- Mode switching ---------- */
+
+    function setMode(next) {
+      if (next === mode) return;
+      if (mode === 'share') stopSharing(true); else disconnectViewer();
+      mode = next;
+      $('modeShare').setAttribute('aria-pressed', String(mode === 'share'));
+      $('modeWatch').setAttribute('aria-pressed', String(mode === 'watch'));
+      $('shareControls').hidden = mode !== 'share';
+      $('watchControls').hidden = mode !== 'watch';
+      if (mode === 'share') setSharing(false); else setWatchState('idle');
+    }
+
+    /* ---------- Sharing side ---------- */
+
+    function setSharing(active) {
+      topStatus.textContent = active ? 'Sharing' : 'Ready';
+      statusWrap.classList.toggle('live', active);
+      screenEl.classList.toggle('live', active);
+      shareBtn.textContent = active ? 'Stop sharing' : 'Start sharing';
+      shareBtn.classList.toggle('stop', active);
+      placeholder.style.display = active ? 'none' : 'block';
+      preview.style.display = active ? 'block' : 'none';
+      muteBtn.hidden = true;
+      phTitle.textContent = 'Nothing shared yet';
+      phText.textContent = 'Select Start sharing, then pick the screen or window you want to share.';
+      if (!active) {
+        previewHint.textContent = canCapture
+          ? 'No source selected. The preview stays on this device.'
+          : 'This browser cannot share its screen. Use Watch to view a screen shared from another device.';
+        roomGroup.hidden = true;
+      }
+    }
+
+    function makeCode() {
+      const bytes = crypto.getRandomValues(new Uint8Array(5));
+      return Array.from(bytes, b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+    }
+
+    function viewerLink() {
+      const local = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+      if (!/^https?:$/.test(location.protocol) || local) return '';
+      return location.href.split('#')[0] + '#watch=' + currentCode;
+    }
+
+    function updateViewers() {
+      const n = outgoing.size;
+      viewerCount.hidden = !currentCode;
+      viewerCount.textContent = n === 0 ? 'No viewers connected.' : n + (n === 1 ? ' viewer connected.' : ' viewers connected.');
+    }
+
+    function trackCall(call, conn) {
+      outgoing.add(call);
+      updateViewers();
+      const done = () => { outgoing.delete(call); updateViewers(); };
+      call.on('close', done);
+      call.on('error', done);
+      conn.on('close', () => call.close());
+    }
+
+    function openRoom(attempt = 0) {
+      if (!peerReady()) {
+        roomGroup.hidden = false;
+        roomNote.textContent = 'Viewers cannot connect because the connection library did not load. Your local preview still works.';
+        return;
+      }
+      roomGroup.hidden = false;
+      roomCode.innerHTML = '&nbsp;';
+      roomNote.textContent = 'Opening room…';
+      copyCode.hidden = copyLink.hidden = true;
+      const code = makeCode();
+      const p = new Peer(PEER_PREFIX + code);
+      hostPeer = p;
+
+      p.on('open', () => {
+        if (hostPeer !== p) return;
+        currentCode = code;
+        roomCode.textContent = code;
+        const link = viewerLink();
+        roomNote.textContent = link
+          ? 'On the viewing device, open the link or choose Watch and enter this code.'
+          : 'On the viewing device, open this page, choose Watch and enter this code.';
+        copyCode.hidden = false;
+        copyLink.hidden = !link;
+        updateViewers();
+      });
+      p.on('connection', conn => {
+        conn.on('open', () => {
+          if (!stream || hostPeer !== p) return;
+          trackCall(p.call(conn.peer, stream), conn);
+        });
+      });
+      p.on('error', err => {
+        if (hostPeer !== p) return;
+        if (err.type === 'unavailable-id' && attempt < 3) {
+          hostPeer = null;
+          p.destroy();
+          openRoom(attempt + 1);
+          return;
+        }
+        roomNote.textContent = 'Viewers cannot connect right now (' + (err.type || 'network error') + '). Your local preview still works.';
+      });
+    }
+
+    async function startSharing() {
+      if (!window.isSecureContext) {
+        notify('Screen sharing needs a secure page. Open this app over HTTPS or localhost.');
+        previewHint.textContent = 'This page is not in a secure context. Run it from https:// or http://localhost to enable screen capture.';
+        return;
+      }
+      if (!canCapture) {
+        notify('This browser cannot share its screen. Try desktop Chrome, Edge or Firefox.');
+        previewHint.textContent = 'Screen capture is unavailable here. Standalone VR browsers usually cannot share; use Watch on the headset instead.';
+        return;
+      }
+      if (captureBlocked()) {
+        notify('Screen capture is blocked because this page is embedded. Open it in its own browser tab.');
+        previewHint.textContent = 'This page is running inside a frame that does not allow screen capture. Open the file or its link directly in a browser tab.';
+        return;
+      }
+
+      shareBtn.disabled = true;
+      shareBtn.textContent = 'Opening picker…';
+      try {
+        // Must be called directly from the click handler.
+        const chosen = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30, max: 60 } },
+          audio: audioToggle.checked
+        });
+
+        if (!chosen.getVideoTracks().length) {
+          chosen.getTracks().forEach(t => t.stop());
+          throw new Error('The browser did not provide a video track. Choose a screen or window.');
+        }
+
+        stream = chosen;
+        preview.muted = true; // avoids an echo of your own audio
+        preview.srcObject = stream;
+        await preview.play().catch(() => {});
+        setSharing(true);
+
+        const track = stream.getVideoTracks()[0];
+        track.addEventListener('ended', () => stopSharing(), { once: true });
+        previewHint.textContent = 'Previewing ' + (track.label || 'the selected source') + ' on this device.';
+
+        if (audioToggle.checked && stream.getAudioTracks().length === 0) {
+          notify('Sharing started. The selected source did not provide system audio.');
+        } else {
+          notify('Sharing started.');
+        }
+        openRoom();
+      } catch (error) {
+        if (error.name === 'NotAllowedError') {
+          if (inFrame) {
+            notify('Screen capture is blocked because this page is embedded. Open it in its own browser tab.');
+          } else {
+            notify('Sharing was cancelled or blocked. Select Start sharing and choose a source.');
+          }
+        } else if (error.name === 'NotFoundError') {
+          notify('No shareable source was found on this device.');
+        } else if (error.name === 'NotReadableError') {
+          notify('The screen could not be captured. Close other capture apps and try again.');
+        } else {
+          notify('Could not start sharing: ' + (error.message || error.name || 'Unknown error'));
+        }
+      } finally {
+        shareBtn.disabled = false;
+        if (!stream) shareBtn.textContent = 'Start sharing';
+      }
+    }
+
+    function stopSharing(silent) {
+      const had = Boolean(stream);
+      if (stream) {
+        const s = stream;
+        stream = null;
+        s.getTracks().forEach(t => t.stop());
+      }
+      outgoing.forEach(c => c.close());
+      outgoing.clear();
+      if (hostPeer) { const p = hostPeer; hostPeer = null; p.destroy(); }
+      currentCode = '';
+      preview.srcObject = null;
+      if (mode === 'share') setSharing(false);
+      if (had && !silent) notify('Sharing stopped.');
+    }
+
+    /* ---------- Watching side ---------- */
+
+    function setWatchState(state) {
+      const watching = state === 'watching';
+      topStatus.textContent = { idle: 'Not connected', connecting: 'Connecting…', watching: 'Watching' }[state];
+      statusWrap.classList.remove('live');
+      screenEl.classList.remove('live');
+      watchBtn.textContent = state === 'idle' ? 'Connect' : 'Disconnect';
+      watchBtn.classList.toggle('stop', state !== 'idle');
+      placeholder.style.display = watching ? 'none' : 'block';
+      preview.style.display = watching ? 'block' : 'none';
+      muteBtn.hidden = !watching;
+      muteBtn.textContent = preview.muted ? 'Unmute' : 'Mute';
+      phTitle.textContent = state === 'connecting' ? 'Connecting…' : 'Not connected';
+      phText.textContent = state === 'connecting'
+        ? 'Waiting for the sharing device.'
+        : 'Enter the room code from the sharing device.';
+      previewHint.textContent = watching
+        ? 'Watching a shared screen. Select Unmute to hear audio.'
+        : 'Enter the code shown on the device that is sharing.';
+    }
+
+    function disconnectViewer() {
+      clearTimeout(viewTimer);
+      const p = viewerPeer;
+      viewerPeer = null;
+      if (p) p.destroy();
+      preview.srcObject = null;
+      if (mode === 'watch') setWatchState('idle');
+    }
+
+    function connectViewer(raw) {
+      const code = String(raw || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(code)) { notify('Enter the 5-character room code.'); return; }
+      if (!peerReady()) return;
+      disconnectViewer();
+      setWatchState('connecting');
+
+      const p = new Peer();
+      viewerPeer = p;
+      const lost = message => {
+        if (viewerPeer !== p) return;
+        notify(message);
+        disconnectViewer();
+      };
+
+      p.on('open', () => {
+        if (viewerPeer !== p) return;
+        const conn = p.connect(PEER_PREFIX + code, { reliable: true });
+        conn.on('close', () => lost('The host stopped sharing.'));
+        viewTimer = setTimeout(() => lost('Could not reach the sharing device. Check the code and your network.'), 20000);
+      });
+      p.on('call', call => {
+        call.answer();
+        call.on('stream', remote => {
+          if (viewerPeer !== p) return;
+          clearTimeout(viewTimer);
+          preview.muted = true;
+          preview.srcObject = remote;
+          preview.play().catch(() => {});
+          setWatchState('watching');
+        });
+        call.on('close', () => lost('The host stopped sharing.'));
+      });
+      p.on('error', err => {
+        if (err.type === 'peer-unavailable') lost('No room with that code. Check the code and try again.');
+        else lost('Could not connect (' + (err.type || 'network error') + ').');
+      });
+    }
+
+    /* ---------- Wiring ---------- */
+
+    $('modeShare').addEventListener('click', () => setMode('share'));
+    $('modeWatch').addEventListener('click', () => setMode('watch'));
+    shareBtn.addEventListener('click', () => stream ? stopSharing() : startSharing());
+    watchBtn.addEventListener('click', () => viewerPeer ? disconnectViewer() : connectViewer(codeInput.value));
+    codeInput.addEventListener('keydown', e => { if (e.key === 'Enter') watchBtn.click(); });
+    muteBtn.addEventListener('click', () => {
+      preview.muted = !preview.muted;
+      muteBtn.textContent = preview.muted ? 'Unmute' : 'Mute';
+      if (!preview.muted) preview.play().catch(() => {});
+    });
+
+    async function copyText(text, done) {
+      try { await navigator.clipboard.writeText(text); notify(done); }
+      catch { notify('Copy failed. Select the text and copy it manually.'); }
+    }
+    copyCode.addEventListener('click', () => copyText(currentCode, 'Code copied.'));
+    copyLink.addEventListener('click', () => copyText(viewerLink(), 'Link copied.'));
+
+    $('fullscreenBtn').addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) await screenEl.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {
+        notify('Fullscreen is not available in this browser.');
+      }
+    });
+    $('settingsNav').addEventListener('click', () => notify('Settings are not available yet.'));
+    window.addEventListener('beforeunload', () => { stopSharing(true); });
+
+    // Start in the right mode: a #watch=CODE link opens Watch and connects;
+    // browsers that cannot capture (most headsets) open Watch too.
+    const linked = (location.hash.match(/^#watch=([A-Za-z0-9]{5})$/) || [])[1];
+    if (linked) {
+      setMode('watch');
+      codeInput.value = linked.toUpperCase();
+      connectViewer(linked);
+    } else if (!canCapture) {
+      setMode('watch');
+    }
+  </script>
+</body>
+</html>
